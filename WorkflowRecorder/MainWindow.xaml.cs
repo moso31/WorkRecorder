@@ -53,6 +53,7 @@ public partial class MainWindow : Window
                 UpdateToolbarAndStatus();
         };
         Viewport.StatusMessageRequested += (_, message) => ShowStatusToast(message);
+        OutlinePanel.NodeActivated += (_, nodeId) => Viewport.FocusNode(nodeId);
         CreateNewDocumentSession(isInitialPlaceholder: true);
     }
 
@@ -98,6 +99,7 @@ public partial class MainWindow : Window
     private void AttachSession(DocumentSession session)
     {
         session.PropertyChanged += OnSessionPropertyChanged;
+        session.SessionChanged += OnSessionContentChanged;
         _sessions.Add(session);
         RebuildDocumentTabs();
     }
@@ -111,6 +113,7 @@ public partial class MainWindow : Window
         foreach (var placeholder in toRemove)
         {
             placeholder.PropertyChanged -= OnSessionPropertyChanged;
+            placeholder.SessionChanged -= OnSessionContentChanged;
             _sessions.Remove(placeholder);
             if (ReferenceEquals(_activeSession, placeholder))
                 _activeSession = null;
@@ -130,7 +133,17 @@ public partial class MainWindow : Window
         else if (e.PropertyName == nameof(DocumentSession.SelectedNodeId) && ReferenceEquals(sender, _activeSession))
         {
             UpdateToolbarAndStatus();
+            OutlinePanel.SyncSelection(_activeSession?.SelectedNodeId);
         }
+    }
+
+    private void OnSessionContentChanged(object? sender, EventArgs e)
+    {
+        if (!ReferenceEquals(sender, _activeSession))
+            return;
+
+        OutlinePanel.Rebuild(_activeSession);
+        UpdateToolbarAndStatus();
     }
 
     private void SwitchToSession(DocumentSession session)
@@ -142,6 +155,7 @@ public partial class MainWindow : Window
         Viewport.CommitActiveEdit();
         _activeSession = session;
         Viewport.BindSession(session);
+        OutlinePanel.Rebuild(session);
         RebuildDocumentTabs();
         UpdateWindowTitle();
         UpdateToolbarAndStatus();
@@ -342,6 +356,7 @@ public partial class MainWindow : Window
 
         int index = _sessions.IndexOf(session);
         session.PropertyChanged -= OnSessionPropertyChanged;
+        session.SessionChanged -= OnSessionContentChanged;
         _sessions.Remove(session);
 
         if (_sessions.Count == 0)
@@ -600,65 +615,55 @@ public partial class MainWindow : Window
         MenuSaveAsDoc.IsEnabled = session is not null;
         MenuCloseDoc.IsEnabled = session is not null;
 
-        BtnAddMain.IsEnabled = selected is not null;
+        MenuPlaceNode.IsEnabled = session is not null;
+        MenuNewTimeline.IsEnabled = session is not null;
+        MenuAddMain.IsEnabled = selected is not null;
+        MenuAddBranch.IsEnabled = selected is not null;
+
         if (selected is null)
         {
-            BtnAddMain.Content = "→ + 后续";
-            BtnAddMain.ToolTip = "请先选中一个节点";
-            BtnAddBranch.Content = "↳ + 子任务";
+            MenuPlaceNode.Header = "放入节点（新建时间线）";
+            MenuPlaceNode.ToolTip = "当前未选中节点，将在画布中心新增时间线";
+            MenuAddMain.Header = "添加后续节点";
+            MenuAddMain.ToolTip = "请先选中一个节点";
+            MenuAddBranch.ToolTip = "请先选中一个节点";
         }
         else
         {
-            BtnAddMain.Content = selected.MainNext is null ? "→ + 后续" : "→ + 插入后续";
-            BtnAddMain.ToolTip = selected.MainNext is null
+            MenuPlaceNode.Header = selected.MainNext is null ? "放入节点（添加后续）" : "放入节点（插入后续）";
+            MenuPlaceNode.ToolTip = selected.MainNext is null
                 ? "在选中节点右侧水平追加后续节点"
                 : "在选中节点与下一后续节点之间插入新节点";
-            BtnAddBranch.Content = "↳ + 子任务";
+            MenuAddMain.Header = selected.MainNext is null ? "添加后续节点" : "插入后续节点";
+            MenuAddMain.ToolTip = selected.MainNext is null
+                ? "在选中节点右侧水平追加后续节点"
+                : "在选中节点与下一后续节点之间插入新节点";
+            MenuAddBranch.ToolTip = "在选中节点下方添加子任务节点";
         }
 
-        BtnAddBranch.IsEnabled = selected is not null;
-        BtnInsertFile.IsEnabled = selected is not null;
         MenuInsertFile.IsEnabled = selected is not null;
 
         MenuConvertNode.IsEnabled = selected is not null;
         MenuConvertToNormal.IsEnabled = selected is not null && selected.NodeType != NodeType.Normal;
         MenuConvertToConclusion.IsEnabled = selected is not null && selected.NodeType != NodeType.Conclusion;
-        BtnToggleNodeType.IsEnabled = selected is not null;
-        if (selected is not null && selected.NodeType == NodeType.Conclusion)
-        {
-            BtnToggleNodeType.Content = "↺ 转为普通节点";
-            BtnToggleNodeType.ToolTip = "将当前结论节点转回普通节点";
-        }
-        else
-        {
-            BtnToggleNodeType.Content = "★ 转为结论节点";
-            BtnToggleNodeType.ToolTip = "将当前节点转为结论节点（不可折叠，折叠树时强制按拓扑透出）";
-        }
 
         bool canCollapse = selected is not null && selected.CanCollapse;
-        BtnToggleCollapse.IsEnabled = canCollapse;
         MenuToggleCollapse.IsEnabled = canCollapse;
-        string collapseText = selected is not null && selected.IsCollapsed ? "展开节点" : "折叠节点";
-        BtnToggleCollapse.Content = collapseText;
-        MenuToggleCollapse.Header = collapseText;
+        MenuToggleCollapse.Header = selected is not null && selected.IsCollapsed ? "展开节点" : "折叠节点";
 
-        BtnDeleteNode.IsEnabled = selected is not null;
         MenuDeleteNode.IsEnabled = selected is not null;
 
         if (selected is not null && !selected.CanSwitchStatus)
         {
-            BtnToggleCompletion.IsEnabled = false;
             MenuToggleCompletion.IsEnabled = false;
-            BtnToggleCompletion.Content = "✓ 不可切换状态";
             MenuToggleCompletion.Header = "切换完成状态（不可用）";
-            BtnToggleCompletion.ToolTip = $"{selected.Behavior.DisplayName}不可切换状态";
+            MenuToggleCompletion.ToolTip = $"{selected.Behavior.DisplayName}不可切换状态";
         }
         else if (selected is not null)
         {
             var lineHead = selected.GetLineHead();
             var (nextStatus, skippedCompleted) = lineHead.GetNextCycledStatus();
             int onHoldChildren = lineHead.CountOnHoldDescendantLines();
-            BtnToggleCompletion.IsEnabled = true;
             MenuToggleCompletion.IsEnabled = true;
 
             string statusActionText = nextStatus switch
@@ -667,19 +672,16 @@ public partial class MainWindow : Window
                 LineStatus.OnHold => "⏸ 切换状态 → 已搁置",
                 _ => "● 切换状态 → 进行中"
             };
-            BtnToggleCompletion.Content = statusActionText;
             MenuToggleCompletion.Header = statusActionText;
-            BtnToggleCompletion.ToolTip = skippedCompleted
+            MenuToggleCompletion.ToolTip = skippedCompleted
                 ? $"当前存在未完成/搁置子任务（搁置 {onHoldChildren} 项），将跳过「已完成」直接切换为「已搁置」"
                 : "循环切换本线状态（进行中 → 已完成 → 已搁置）";
         }
         else
         {
-            BtnToggleCompletion.IsEnabled = false;
             MenuToggleCompletion.IsEnabled = false;
-            BtnToggleCompletion.Content = "✓ 切换完成状态";
             MenuToggleCompletion.Header = "切换完成状态";
-            BtnToggleCompletion.ToolTip = "请先选中一个节点";
+            MenuToggleCompletion.ToolTip = "请先选中一个节点";
         }
 
         MenuShowCompletion.IsEnabled = session is not null;
@@ -827,15 +829,6 @@ public partial class MainWindow : Window
 
     private void OnInsertFileClick(object sender, RoutedEventArgs e) => Viewport.InsertFilesToSelected();
 
-    private void OnToggleNodeTypeClick(object sender, RoutedEventArgs e)
-    {
-        var selected = _activeSession?.SelectedNode;
-        if (selected is null)
-            return;
-        var nextType = selected.NodeType == NodeType.Conclusion ? NodeType.Normal : NodeType.Conclusion;
-        Viewport.ConvertSelectedNodeType(nextType);
-    }
-
     private void OnConvertToNormalClick(object sender, RoutedEventArgs e) => Viewport.ConvertSelectedNodeType(NodeType.Normal);
 
     private void OnConvertToConclusionClick(object sender, RoutedEventArgs e) => Viewport.ConvertSelectedNodeType(NodeType.Conclusion);
@@ -847,6 +840,7 @@ public partial class MainWindow : Window
     private void OnToggleShowCompletionClick(object sender, RoutedEventArgs e)
     {
         Viewport.ToggleShowCompletionStatus();
+        OutlinePanel.Rebuild(_activeSession);
         UpdateToolbarAndStatus();
     }
 

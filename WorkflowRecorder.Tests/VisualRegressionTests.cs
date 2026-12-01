@@ -213,6 +213,126 @@ internal static partial class Program
         static Color ColorOf(Brush brush) => ((SolidColorBrush)brush).Color;
     }
 
+    private static void TestOutlineHierarchyBuild()
+    {
+        var t1 = new TimelineGraph { OriginX = 0, OriginY = 0 };
+        t1.Root.Text = "M1";
+        var m2 = new WorkflowNode { Kind = NodeKind.Main, Text = "M2" };
+        t1.Root.MainNext = m2;
+
+        var b1 = new WorkflowNode { Kind = NodeKind.Branch, Text = "B1" };
+        var b1Next = new WorkflowNode { Kind = NodeKind.Branch, Text = "B1_Next" };
+        var b1Sub = new WorkflowNode { Kind = NodeKind.Branch, Text = "B1_Sub" };
+        b1.MainNext = b1Next;
+        b1.Branches.Add(b1Sub);
+
+        var b2 = new WorkflowNode { Kind = NodeKind.Branch, Text = "B2" };
+        t1.Root.Branches.Add(b1);
+        t1.Root.Branches.Add(b2);
+
+        var t2 = new TimelineGraph { OriginX = 0, OriginY = 300 };
+        t2.Root.Text = "T2_Root";
+
+        var doc = new WorkflowDocument { Timelines = [t1, t2] };
+        doc.RebuildAllLinks();
+
+        var entries = WorkflowOutlinePanel.BuildEntries(doc);
+        Assert(entries.Count == 2, "Expected one outline root per timeline.");
+        Assert(entries[0].IsTimelineGroup && entries[0].TimelineIndex == 1 && entries[0].DescendantNodeCount == 6,
+            "Timeline 1 group metadata mismatch.");
+        Assert(entries[0].Children.Select(c => c.TargetNode).SequenceEqual([t1.Root, m2]),
+            "Main line steps must appear as siblings under timeline group.");
+        Assert(entries[0].Children[0].Children.Select(c => c.TargetNode).SequenceEqual([b1, b1Next, b2]),
+            "Branch continuation must sit inline after branch head while siblings stay ordered.");
+        Assert(entries[0].Children[0].Children[0].Children.Select(c => c.TargetNode).SequenceEqual([b1Sub]),
+            "Nested sub-branch must attach under its parent branch node.");
+        Assert(entries[1].IsTimelineGroup && entries[1].Children.Select(c => c.TargetNode).SequenceEqual([t2.Root]),
+            "Timeline 2 group structure mismatch.");
+    }
+
+    private static void TestOutlinePanelAndViewportFocus()
+    {
+        var timeline = new TimelineGraph { OriginX = 40, OriginY = 60 };
+        timeline.Root.Text = "起点";
+        var mainNext = new WorkflowNode { Kind = NodeKind.Main, Text = "主线后续" };
+        timeline.Root.MainNext = mainNext;
+        var branch = new WorkflowNode { Kind = NodeKind.Branch, Text = "子任务" };
+        var nested = new WorkflowNode { Kind = NodeKind.Branch, Text = "孙任务" };
+        branch.Branches.Add(nested);
+        timeline.Root.Branches.Add(branch);
+
+        var doc = new WorkflowDocument { Timelines = [timeline], ViewportPanX = 0, ViewportPanY = 0, ViewportZoom = 1.0 };
+        var session = new DocumentSession(doc);
+
+        var panel = new WorkflowOutlinePanel();
+        var viewport = new TimelineViewport();
+        using var host = new HwndSource(new HwndSourceParameters("OutlinePanelTest") { Width = 1200, Height = 700, WindowStyle = 0 });
+        var rootGrid = new Grid();
+        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
+        rootGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        Grid.SetColumn(panel, 0);
+        Grid.SetColumn(viewport, 1);
+        rootGrid.Children.Add(panel);
+        rootGrid.Children.Add(viewport);
+        host.RootVisual = rootGrid;
+
+        var activatedIds = new List<Guid>();
+        panel.NodeActivated += (_, id) =>
+        {
+            activatedIds.Add(id);
+            viewport.FocusNode(id);
+        };
+
+        viewport.BindSession(session);
+        panel.Rebuild(session);
+        rootGrid.Measure(new Size(1200, 700));
+        rootGrid.Arrange(new Rect(0, 0, 1200, 700));
+        rootGrid.UpdateLayout();
+
+        var treeView = Descendants(panel).OfType<TreeView>().Single();
+        var timelineItem = (TreeViewItem)treeView.Items[0];
+        var rootNodeItem = (TreeViewItem)timelineItem.Items[0];
+        var mainNextItem = (TreeViewItem)timelineItem.Items[1];
+        var branchItem = (TreeViewItem)rootNodeItem.Items[0];
+        var nestedItem = (TreeViewItem)branchItem.Items[0];
+
+        // 手动折叠 branchItem，Rebuild 后应保持折叠状态
+        branchItem.IsExpanded = false;
+        panel.Rebuild(session);
+        timelineItem = (TreeViewItem)treeView.Items[0];
+        rootNodeItem = (TreeViewItem)timelineItem.Items[0];
+        branchItem = (TreeViewItem)rootNodeItem.Items[0];
+        Assert(!branchItem.IsExpanded, "Manual outline collapse state must survive Rebuild.");
+
+        // 同步选中深层节点时自动展开其大纲祖先并高亮
+        panel.SyncSelection(nested.Id);
+        nestedItem = (TreeViewItem)branchItem.Items[0];
+        Assert(branchItem.IsExpanded && nestedItem.IsSelected,
+            "SyncSelection must expand outline ancestors and highlight target node.");
+
+        // 选中大纲中的 mainNextItem 应触发 NodeActivated 并使视口选中且居中定位
+        mainNextItem = (TreeViewItem)timelineItem.Items[1];
+        mainNextItem.IsSelected = true;
+        Assert(activatedIds.Count == 1 && activatedIds[0] == mainNext.Id,
+            "Selecting an outline item should activate the corresponding node.");
+        Assert(session.SelectedNodeId == mainNext.Id, "FocusNode should select the activated node.");
+
+        var engine = new TreeLayoutEngine(new WpfTextMeasurer { PixelsPerDip = VisualTreeHelper.GetDpi(viewport).PixelsPerDip });
+        var targetBox = engine.ComputeLayout(doc, viewport.ActualWidth, viewport.ActualHeight).NodeBoxesById[mainNext.Id].Rect;
+        double expectedPanX = viewport.ActualWidth / 2.0 - targetBox.CenterX * doc.ViewportZoom;
+        double expectedPanY = viewport.ActualHeight / 2.0 - targetBox.CenterY * doc.ViewportZoom;
+        Assert(Math.Abs(doc.ViewportPanX - expectedPanX) < 1.0 && Math.Abs(doc.ViewportPanY - expectedPanY) < 1.0,
+            "FocusNode must center the target node in the viewport.");
+
+        // 当画布中 branch 折叠隐藏 nested 时，点击大纲里的 nested 应安全回退定位到可见上级 branch
+        session.UndoRedo.Execute(new ToggleCollapseCommand(branch));
+        string? statusMsg = null;
+        viewport.StatusMessageRequested += (_, msg) => statusMsg = msg;
+        viewport.FocusNode(nested.Id);
+        Assert(session.SelectedNodeId == branch.Id && !string.IsNullOrEmpty(statusMsg),
+            "Focusing a node hidden under a collapsed canvas branch must fall back to nearest visible ancestor.");
+    }
+
     private static IEnumerable<DependencyObject> Descendants(DependencyObject visual)
     {
         for (int i = 0; i < VisualTreeHelper.GetChildrenCount(visual); i++)

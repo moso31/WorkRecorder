@@ -368,6 +368,44 @@ public sealed class TimelineViewport : Grid
         ViewportStateChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    public void FocusNode(Guid nodeId)
+    {
+        if (_session is null)
+            return;
+
+        var node = _session.Document.FindNode(nodeId);
+        if (node is null)
+            return;
+
+        CommitActiveEdit();
+        HideRadialMenuImmediately();
+
+        var target = node;
+        if (!target.IsVisibleInLayout)
+        {
+            target = target.FindNearestVisibleAncestor();
+            if (target is null)
+                return;
+            StatusMessageRequested?.Invoke(this, "该节点位于已折叠分支内，已定位到其可见上级节点");
+        }
+
+        SelectNode(target.Id);
+
+        if (_lastLayout is null)
+            RebuildLayoutAndRender();
+
+        if (_lastLayout is not null &&
+            _lastLayout.NodeBoxesById.TryGetValue(target.Id, out var box) &&
+            ActualWidth > 20 && ActualHeight > 20)
+        {
+            double zoom = _session.Document.ViewportZoom;
+            _session.Document.ViewportPanX = ActualWidth / 2.0 - box.Rect.CenterX * zoom;
+            _session.Document.ViewportPanY = ActualHeight / 2.0 - box.Rect.CenterY * zoom;
+            ApplyWorldTransformFromDocument();
+            UpdateRadialMenuPositionIfVisible();
+        }
+    }
+
     public void RefreshVisuals()
     {
         RebuildLayoutAndRender();

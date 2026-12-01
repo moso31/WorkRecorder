@@ -91,6 +91,14 @@
                                 <MenuItem x:Name="MenuDeleteNode" Header="删除选中节点" InputGestureText="Del" Click="OnDeleteNodeClick"/>
                             </MenuItem>
 
+                            <MenuItem Header="创建(C)" Style="{StaticResource TitleBarMenuItemStyle}">
+                                <MenuItem x:Name="MenuPlaceNode" Header="放入节点" Click="OnPlaceNodeClick"/>
+                                <MenuItem x:Name="MenuNewTimeline" Header="新增时间线" Click="OnNewTimelineClick"/>
+                                <Separator/>
+                                <MenuItem x:Name="MenuAddMain" Header="添加后续节点" Click="OnAddMainClick"/>
+                                <MenuItem x:Name="MenuAddBranch" Header="添加子任务节点" Click="OnAddBranchClick"/>
+                            </MenuItem>
+
                             <MenuItem Header="视图(V)" Style="{StaticResource TitleBarMenuItemStyle}">
                                 <MenuItem x:Name="MenuShowCompletion" Header="显示完成状态" IsCheckable="True" IsChecked="True" Click="OnToggleShowCompletionClick"/>
                                 <Separator/>
@@ -166,49 +174,20 @@
                 </Grid>
             </Border>
 
-            <!-- 主工作区：左侧操作栏 + 分割条 + 右侧选项卡/视口/状态栏 -->
+            <!-- 主工作区：左侧大纲栏 + 分割条 + 右侧选项卡/视口/状态栏 -->
             <Grid Grid.Row="1">
                 <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="228" MinWidth="168" MaxWidth="440"/>
+                    <ColumnDefinition Width="244" MinWidth="180" MaxWidth="460"/>
                     <ColumnDefinition Width="5"/>
                     <ColumnDefinition Width="*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- 左侧节点操作栏（宽度可调，整体纵向可滚动） -->
+                <!-- 左侧大纲面板（宽度可调，树形浏览当前工作流程） -->
                 <Border Grid.Column="0"
                         Background="#FFFFFF"
                         BorderBrush="#E2E8F0"
                         BorderThickness="0,0,1,0">
-                    <ScrollViewer VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  Padding="12,8,12,12">
-                        <StackPanel>
-                            <TextBlock Text="节点操作" Style="{StaticResource SectionLabelStyle}" Margin="2,2,0,6"/>
-                            <Button x:Name="BtnPlaceNode" Content="＋ 放入节点" Style="{StaticResource PrimarySidebarButtonStyle}" Click="OnPlaceNodeClick"/>
-                            <Button x:Name="BtnNewTimeline" Content="＋ 新增时间线" Style="{StaticResource SidebarButtonStyle}" Click="OnNewTimelineClick"/>
-                            <Button x:Name="BtnAddMain" Content="→ + 后续" Style="{StaticResource SidebarButtonStyle}" Click="OnAddMainClick"/>
-                            <Button x:Name="BtnAddBranch" Content="↳ + 子任务" Style="{StaticResource SidebarButtonStyle}" Click="OnAddBranchClick"/>
-                            <Button x:Name="BtnToggleNodeType" Content="★ 转为结论节点" Style="{StaticResource SidebarButtonStyle}" Click="OnToggleNodeTypeClick"/>
-                            <Button x:Name="BtnInsertFile" Content="📎 插入文件链接" Style="{StaticResource SidebarButtonStyle}" Click="OnInsertFileClick"/>
-                            <Button x:Name="BtnToggleCompletion" Content="✓ 切换完成状态" Style="{StaticResource SidebarButtonStyle}" Click="OnToggleCompletionClick"/>
-                            <Button x:Name="BtnToggleCollapse" Content="折叠 / 展开节点" Style="{StaticResource SidebarButtonStyle}" Click="OnToggleCollapseClick"/>
-                            <Button x:Name="BtnDeleteNode" Content="删除选中节点 (Del)" Style="{StaticResource DangerSidebarButtonStyle}" Click="OnDeleteNodeClick"/>
-
-                            <Border Margin="0,12,0,4"
-                                    Padding="10,8"
-                                    CornerRadius="8"
-                                    Background="#F8FAFC"
-                                    BorderBrush="#E2E8F0"
-                                    BorderThickness="1">
-                                <TextBlock FontFamily="Microsoft YaHei UI"
-                                           FontSize="11"
-                                           Foreground="#475569"
-                                           TextWrapping="Wrap"
-                                           LineHeight="17"
-                                           Text="快捷操作：&#10;• 左键单击节点：选中并编辑&#10;• 悬停节点：右侧扇形展开操作&#10;• 拖动任意非根节点：跨节点改接子树 / 调序&#10;• 拖文件到节点：生成文件超链接&#10;• 右键拖动视口：平移画布&#10;• 鼠标滚轮 / 右下角%：缩放画布&#10;• 拖动根节点：平移整条时间线&#10;• 单击当前选项卡标题：重命名&#10;• Ctrl+Shift+T：恢复关闭文档"/>
-                            </Border>
-                        </StackPanel>
-                    </ScrollViewer>
+                    <controls:WorkflowOutlinePanel x:Name="OutlinePanel"/>
                 </Border>
 
                 <!-- 可拖动分割条 -->

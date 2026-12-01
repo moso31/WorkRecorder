@@ -44,7 +44,9 @@ internal static partial class Program
             ("RadialMenu_LevelDurationIndependentOfElementCount", TestRadialLevelDuration),
             ("RadialMenu_SecondsSettingsAndLegacyMigration", TestRadialDurationSettings),
             ("NodeCard_CompletedMainLineKeepsBlueCardAndGreenBadge", TestCompletedMainPalette),
-            ("Viewport_ReparentedCardFollowsItsTimelineAndUndo", TestViewportTimelineLayers)
+            ("Viewport_ReparentedCardFollowsItsTimelineAndUndo", TestViewportTimelineLayers),
+            ("Outline_BuildsHierarchyAndFlattensLineChains", TestOutlineHierarchyBuild),
+            ("Outline_PanelPreservesCollapseSyncsSelectionAndFocusesViewport", TestOutlinePanelAndViewportFocus)
         };
 
         int passed = 0;
